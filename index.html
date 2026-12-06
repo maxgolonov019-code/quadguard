@@ -1,0 +1,207 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover">
+<title>QuadGuard</title>
+<style>
+*{box-sizing:border-box;-webkit-user-select:none;user-select:none;touch-action:none}
+html,body{margin:0;height:100%;background:#0c0f14;color:#eee;font-family:system-ui,sans-serif;overflow:hidden}
+#wrap{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
+canvas{width:100%;max-height:100%;aspect-ratio:960/540;image-rendering:pixelated;background:#000}
+.ov{position:fixed;inset:0;background:rgba(5,8,12,.88);display:flex;align-items:center;justify-content:center;z-index:5;overflow:auto}
+.hide{display:none!important}
+.card{background:#1a212c;border:2px solid #3a4a60;border-radius:12px;padding:20px;width:min(92vw,420px);text-align:center}
+h1{margin:0 0 10px;letter-spacing:4px;color:#7df}
+input{width:100%;margin:5px 0;padding:11px;border-radius:8px;border:1px solid #456;background:#0e131a;color:#fff;font-size:16px;-webkit-user-select:text;user-select:text}
+button{padding:11px 16px;margin:4px;border:0;border-radius:8px;background:#2b7;color:#fff;font-size:15px;font-weight:700}
+button.b2{background:#456}button:disabled{opacity:.4}
+#err{color:#f77;min-height:20px;font-size:14px}
+#msg{position:fixed;top:8px;left:0;right:0;text-align:center;font-weight:700;text-shadow:0 0 4px #000;pointer-events:none;z-index:3}
+#shopL{max-height:60vh;overflow-y:auto;text-align:left;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+#shopL,#shopL *,#shop,#shop .card{touch-action:pan-y}
+.it{display:flex;align-items:center;gap:8px;padding:6px;border-bottom:1px solid #345}
+.sw{width:34px;height:12px;border:1px solid #000;border-radius:2px;flex:none}
+.it small{color:#9ab;display:block}.it div{flex:1}
+#touch{position:fixed;inset:0;pointer-events:none;z-index:4}
+#touch>*{pointer-events:auto;position:absolute}
+#joy{left:12px;bottom:12px;width:140px;height:140px;border-radius:50%;background:rgba(255,255,255,.1);border:2px solid rgba(255,255,255,.25)}
+#knob{position:absolute;left:45px;top:45px;width:50px;height:50px;border-radius:50%;background:rgba(255,255,255,.4)}
+.tb{width:62px;height:62px;border-radius:50%;background:rgba(255,80,60,.5);border:2px solid #fff6;color:#fff;font-weight:700;font-size:13px;padding:0}
+</style></head><body>
+<div id="wrap"><canvas id="c" width="960" height="540"></canvas></div>
+<div id="msg"></div>
+
+<div id="auth" class="ov"><div class="card">
+ <h1>QUADGUARD</h1>
+ <input id="em" type="email" placeholder="Почта" autocomplete="email">
+ <input id="nm" placeholder="Ник (для регистрации)" maxlength="14">
+ <input id="pw" type="password" placeholder="Пароль (мин. 6)" autocomplete="current-password">
+ <div id="err"></div>
+ <button id="bl">Войти</button><button id="br" class="b2">Регистрация</button>
+</div></div>
+
+<div id="shop" class="ov hide"><div class="card" style="width:min(94vw,520px)">
+ <h1 style="font-size:20px">МАГАЗИН · <span id="coins"></span> 🪙</h1>
+ <div id="shopL"></div><div id="serr" style="color:#f77"></div>
+ <button id="sx" class="b2">Закрыть</button>
+</div></div>
+
+<div id="touch" class="hide">
+ <div id="joy"><div id="knob"></div></div>
+ <button class="tb" data-k="f" style="right:20px;bottom:90px;width:80px;height:80px">ОГОНЬ</button>
+ <button class="tb" data-k="knife" style="right:110px;bottom:20px">НОЖ</button>
+ <button class="tb" data-k="s1" style="right:20px;bottom:180px;background:rgba(255,120,0,.5)">ШАР</button>
+ <button class="tb" data-k="e" style="right:20px;top:60px;background:rgba(40,200,120,.6)">E</button>
+</div>
+
+<script>
+const $=id=>document.getElementById(id), cv=$('c'), g=cv.getContext('2d');
+const touch='ontouchstart' in window;
+let CFG, ME, TOKEN=localStorage.qgtok, ws, mode='auth', queueOn=false, S=null, D={}, others=[], endUntil=0;
+const K={}, M={x:480,y:270}, joy={x:0,y:0}, TP={x:480,y:400};
+const api=async(p,b)=>{const r=await fetch('/api/'+p,{method:b?'POST':'GET',headers:{'Content-Type':'application/json',Authorization:TOKEN||''},body:b?JSON.stringify(b):undefined});const j=await r.json();if(!r.ok)throw new Error(j.error||'Ошибка');return j};
+let msgT; const note=(t,ms=2500)=>{$('msg').textContent=t;clearTimeout(msgT);if(ms)msgT=setTimeout(()=>$('msg').textContent='',ms)};
+
+// ---------- процедурные текстуры ----------
+const rnd=Math.random;
+function tex(w,h,f){const c=document.createElement('canvas');c.width=w;c.height=h;f(c.getContext('2d'),w,h);return c}
+const T={
+ floor:tex(64,64,(x,w,h)=>{x.fillStyle='#2a3340';x.fillRect(0,0,w,h);for(let i=0;i<160;i++){x.fillStyle=rnd()<.5?'rgba(255,255,255,.05)':'rgba(0,0,0,.12)';x.fillRect(rnd()*w,rnd()*h,2,2)}x.strokeStyle='rgba(0,0,0,.35)';x.strokeRect(.5,.5,w-1,h-1);x.strokeStyle='rgba(120,180,255,.08)';x.strokeRect(2.5,2.5,w-5,h-5)}),
+ wood:tex(64,64,(x,w,h)=>{for(let i=0;i<4;i++){x.fillStyle=['#6b4a2b','#74502f','#654427','#7a5733'][i];x.fillRect(0,i*16,w,16);x.fillStyle='rgba(0,0,0,.35)';x.fillRect(0,i*16,w,1);for(let k=0;k<12;k++){x.fillStyle='rgba(0,0,0,.1)';x.fillRect(rnd()*w,i*16+rnd()*15,10+rnd()*14,1)}x.fillRect((i%2)*32+16,i*16,1,16)}}),
+ wall:tex(64,64,(x,w,h)=>{x.fillStyle='#4a2b2b';x.fillRect(0,0,w,h);for(let r=0;r<4;r++)for(let c=-1;c<3;c++){const ox=(r%2)*16+c*32;x.fillStyle=`hsl(${8+rnd()*10},40%,${30+rnd()*10}%)`;x.fillRect(ox+1,r*16+1,30,14);x.fillStyle='rgba(255,255,255,.12)';x.fillRect(ox+1,r*16+1,30,2)}}),
+};
+const spr={};
+function sprite(col){return spr[col]||(spr[col]=tex(34,34,(x)=>{x.translate(17,17);x.fillStyle=col;x.beginPath();x.arc(0,0,14,0,7);x.fill();const gr=x.createRadialGradient(-4,-4,2,0,0,15);gr.addColorStop(0,'rgba(255,255,255,.4)');gr.addColorStop(1,'rgba(0,0,0,.35)');x.fillStyle=gr;x.fill();x.lineWidth=2;x.strokeStyle='#000';x.stroke();x.fillStyle='#fff';x.fillRect(4,-7,6,5);x.fillRect(4,3,6,5);x.fillStyle='#000';x.fillRect(8,-6,2,3);x.fillRect(8,4,2,3);x.fillStyle='rgba(0,0,0,.45)';x.beginPath();x.arc(-3,0,10,Math.PI*.6,Math.PI*1.4);x.fill()}))}
+const wl=id=>12+(id%6)*3;
+function drawP(x,y,a,col,wid,name,sh,hp){
+ g.save();g.translate(x,y);
+ g.fillStyle='rgba(0,0,0,.3)';g.beginPath();g.ellipse(0,10,15,7,0,0,7);g.fill();
+ if(sh){g.fillStyle='rgba(100,200,255,.25)';g.strokeStyle='#7cf';g.lineWidth=3;g.beginPath();g.arc(0,0,24,0,7);g.fill();g.stroke()}
+ if(a!=null){g.rotate(a);const w=CFG.weapons[wid];g.fillStyle='#222';g.fillRect(8,-4,wl(wid)+2,8);g.fillStyle=w.c;g.fillRect(9,-3,wl(wid),6);g.drawImage(sprite(col),-17,-17)}
+ else g.drawImage(sprite(col),-17,-17);
+ g.restore();
+ g.font='bold 12px sans-serif';g.textAlign='center';g.fillStyle='#fff';g.strokeStyle='#000';g.lineWidth=3;g.strokeText(name,x,y-28);g.fillText(name,x,y-28);
+ if(hp!=null){g.fillStyle='#000';g.fillRect(x-18,y-24,36,5);g.fillStyle=hp>40?'#3d5':'#e44';g.fillRect(x-17,y-23,34*hp/100,3)}
+}
+const fill=(t,x,y,w,h)=>{g.fillStyle=g.createPattern(t,'repeat');g.fillRect(x,y,w,h)};
+
+// ---------- авторизация ----------
+async function doAuth(reg){
+ $('err').textContent='';
+ try{const j=await api(reg?'register':'login',{email:$('em').value,name:$('nm').value,password:$('pw').value});TOKEN=j.token;localStorage.qgtok=TOKEN;ME=j.me;start()}catch(e){$('err').textContent=e.message}
+}
+$('bl').onclick=()=>doAuth(0);$('br').onclick=()=>doAuth(1);
+async function boot(){CFG=await (await fetch('/api/config')).json();if(TOKEN){try{ME=await api('me');return start()}catch{}}}
+function start(){$('auth').classList.add('hide');mode='lobby';if(touch)$('touch').classList.remove('hide');connect()}
+
+// ---------- сеть ----------
+function connect(){
+ ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/?t='+TOKEN);
+ ws.onmessage=e=>{const m=JSON.parse(e.data);
+  if(m.t==='l')others=m.p;
+  else if(m.t==='q'){queueOn=!!m.on;note(queueOn?'Поиск соперника… (Esc — отмена)':'',0)}
+  else if(m.t==='match'){mode='duel';queueOn=false;D={you:m.you,names:m.names,fx:[]};S=null;note('Соперник: '+m.names[1-m.you])}
+  else if(m.t==='s'){S=m;for(const f of m.E)D.fx.push({x:f[0],y:f[1],a:f[2],k:f[3],t:performance.now()})}
+  else if(m.t==='end'){note(m.win?`ПОБЕДА! ${m.score.join(':')}  (+200🪙)`:`Поражение ${m.score.join(':')}  (+50🪙)`,0);endUntil=performance.now()+3500;mode='lobby-end'}
+ };
+ ws.onclose=()=>{note('Соединение потеряно, перезагрузка…',0);setTimeout(()=>location.reload(),2500)};
+}
+const sj=o=>ws&&ws.readyState===1&&ws.send(JSON.stringify(o));
+
+// ---------- управление ----------
+addEventListener('keydown',e=>{K[e.code]=1;if(mode==='duel'){if(e.code==='KeyF')sj({t:'act',k:'knife'});if(e.code==='Digit1')sj({t:'act',k:'s1'});}
+ if(mode==='lobby'){if(e.code==='KeyE')interact();if(e.code==='Escape'){sj({t:'cancel'});$('shop').classList.add('hide')}}});
+addEventListener('keyup',e=>K[e.code]=0);
+const pos=e=>{const r=cv.getBoundingClientRect();M.x=(e.clientX-r.left)*960/r.width;M.y=(e.clientY-r.top)*540/r.height};
+cv.addEventListener('pointermove',pos);cv.addEventListener('pointerdown',e=>{pos(e);if(e.button===0)K.Fire=1;if(e.button===2)sj({t:'act',k:'knife'})});
+addEventListener('pointerup',()=>{K.Fire=0});cv.oncontextmenu=e=>e.preventDefault();
+document.querySelectorAll('.tb').forEach(b=>{const k=b.dataset.k;
+ b.addEventListener('pointerdown',e=>{e.preventDefault();if(k==='f')K.Fire=1;else if(k==='e')interact();else if(mode==='duel')sj({t:'act',k})});
+ b.addEventListener('pointerup',()=>{if(k==='f')K.Fire=0});b.addEventListener('pointercancel',()=>{if(k==='f')K.Fire=0})});
+const J=$('joy');let jid=null;
+function jmove(e){const r=J.getBoundingClientRect(),dx=e.clientX-(r.left+r.width/2),dy=e.clientY-(r.top+r.height/2),l=Math.hypot(dx,dy)||1,m=Math.min(l,50);joy.x=dx/l*m/50;joy.y=dy/l*m/50;$('knob').style.transform=`translate(${dx/l*m}px,${dy/l*m}px)`}
+J.addEventListener('pointerdown',e=>{jid=e.pointerId;J.setPointerCapture(jid);jmove(e)});
+J.addEventListener('pointermove',e=>{if(e.pointerId===jid)jmove(e)});
+const jend=e=>{if(e.pointerId===jid){jid=null;joy.x=joy.y=0;$('knob').style.transform=''}};
+J.addEventListener('pointerup',jend);J.addEventListener('pointercancel',jend);
+const dir=()=>({u:K.KeyW||K.ArrowUp||joy.y<-.3,d:K.KeyS||K.ArrowDown||joy.y>.3,l:K.KeyA||K.ArrowLeft||joy.x<-.3,r:K.KeyD||K.ArrowRight||joy.x>.3});
+
+// ---------- лобби ----------
+const SHOP={x:130,y:120,w:90,h:70}, PORTAL={x:830,y:420,r:50};
+const nearShop=()=>Math.hypot(TP.x-(SHOP.x+SHOP.w/2),TP.y-(SHOP.y+SHOP.h+10))<70;
+const nearPortal=()=>Math.hypot(TP.x-PORTAL.x,TP.y-PORTAL.y)<PORTAL.r+10;
+function interact(){
+ if(mode!=='lobby')return;
+ if(nearShop())openShop();
+ else if(nearPortal()){if(queueOn)sj({t:'cancel'});else sj({t:'queue'})}
+}
+function openShop(){$('shop').classList.remove('hide');renderShop()}
+$('sx').onclick=()=>$('shop').classList.add('hide');
+function renderShop(){
+ $('coins').textContent=ME.coins;$('shopL').innerHTML='';
+ for(const w of CFG.weapons){
+  const own=ME.owned.includes(w.id),eq=ME.weapon===w.id,d=document.createElement('div');d.className='it';
+  d.innerHTML=`<span class="sw" style="background:${w.c}"></span><div><b>${w.n}</b><small>Урон ${w.d}×${w.k} · ${(1000/w.cd).toFixed(1)}/с · скорость ${w.s}</small></div>`;
+  const b=document.createElement('button');b.textContent=eq?'Выбрано':own?'Взять':w.p+' 🪙';b.disabled=eq;
+  b.onclick=async()=>{try{ME=await api('buy',{id:w.id});$('serr').textContent='';renderShop()}catch(e){$('serr').textContent=e.message}};
+  d.appendChild(b);$('shopL').appendChild(d);
+ }
+}
+let lastPos=0;
+function lobbyStep(dt){
+ if($('shop').classList.contains('hide')){const d=dir(),dx=(d.r?1:0)-(d.l?1:0)||0,dy=(d.d?1:0)-(d.u?1:0);
+  const jx=Math.abs(joy.x)>.3?joy.x:dx,jy=Math.abs(joy.y)>.3?joy.y:dy,l=Math.hypot(jx,jy)||1;
+  if(jx||jy){TP.x=Math.max(20,Math.min(940,TP.x+jx/Math.max(1,l)*180*dt));TP.y=Math.max(20,Math.min(520,TP.y+jy/Math.max(1,l)*180*dt));TP.a=Math.atan2(jy,jx)}}
+ if(performance.now()-lastPos>100){lastPos=performance.now();sj({t:'pos',x:TP.x,y:TP.y})}
+}
+function lobbyDraw(){
+ fill(T.wood,0,0,960,540);
+ g.fillStyle='rgba(40,70,140,.35)';g.fillRect(300,170,360,200);g.strokeStyle='#9bf';g.lineWidth=3;g.strokeRect(310,180,340,180);
+ g.fillStyle='#000a';g.fillRect(0,0,960,12);g.fillRect(0,528,960,12);g.fillRect(0,0,12,540);g.fillRect(948,0,12,540);
+ // магазин
+ g.fillStyle='#222';g.fillRect(SHOP.x-4,SHOP.y-4,SHOP.w+8,SHOP.h+8);g.fillStyle='#3b4b66';g.fillRect(SHOP.x,SHOP.y,SHOP.w,SHOP.h);
+ g.fillStyle='#fc3';g.beginPath();g.arc(SHOP.x+45,SHOP.y+30,16,0,7);g.fill();g.fillStyle='#a70';g.font='bold 18px sans-serif';g.textAlign='center';g.fillText('$',SHOP.x+45,SHOP.y+36);
+ g.fillStyle='#fff';g.font='bold 13px sans-serif';g.fillText('МАГАЗИН',SHOP.x+45,SHOP.y+62);
+ // портал
+ const t=performance.now()/600;for(let i=4;i>0;i--){g.fillStyle=`hsla(${280+i*20+Math.sin(t)*20},90%,${40+i*8}%,.8)`;g.beginPath();g.ellipse(PORTAL.x,PORTAL.y,PORTAL.r*i/4,PORTAL.r*i/4*(.8+.1*Math.sin(t*2+i)),t+i,0,7);g.fill()}
+ g.fillStyle='#fff';g.font='bold 14px sans-serif';g.textAlign='center';g.fillText(queueOn?'ПОИСК…':'ДУЭЛЬ',PORTAL.x,PORTAL.y+PORTAL.r+22);
+ for(const o of others)drawP(o.x,o.y,0,'#e84',o.w,o.n);
+ drawP(TP.x,TP.y,TP.a||0,'#4c8',ME.weapon,ME.name);
+ g.fillStyle='#fff';g.font='bold 15px sans-serif';g.textAlign='left';g.fillText(`🪙 ${ME.coins}   Орудие: ${CFG.weapons[ME.weapon].n}`,20,34);
+ if(nearShop())hint('E — открыть магазин');else if(nearPortal())hint(queueOn?'E — отменить поиск':'E — искать дуэль');
+}
+function hint(t){g.fillStyle='#000a';g.fillRect(330,490,300,30);g.fillStyle='#fff';g.textAlign='center';g.font='bold 15px sans-serif';g.fillText(t,480,511)}
+
+// ---------- дуэль ----------
+setInterval(()=>{if(mode!=='duel'||!S)return;const me=S.P[D.you],op=S.P[1-D.you];let a;
+ if(touch)a=Math.atan2(op[1]-me[1],op[0]-me[0]);else a=Math.atan2(M.y-me[1],M.x-me[0]);
+ const d=dir();sj({t:'in',u:!!d.u,d:!!d.d,l:!!d.l,r:!!d.r,f:!!K.Fire,a});},33);
+function duelDraw(){
+ fill(T.floor,0,0,960,540);
+ for(const w of CFG.walls){fill(T.wall,w[0],w[1],w[2],w[3]);g.strokeStyle='#000';g.lineWidth=3;g.strokeRect(w[0],w[1],w[2],w[3]);g.fillStyle='rgba(255,255,255,.1)';g.fillRect(w[0],w[1],w[2],4)}
+ g.strokeStyle='#000';g.lineWidth=8;g.strokeRect(0,0,960,540);
+ if(!S){g.fillStyle='#fff';g.textAlign='center';g.font='20px sans-serif';g.fillText('Загрузка…',480,270);return}
+ for(const b of S.B){g.fillStyle=b[3];g.shadowColor=b[3];g.shadowBlur=10;g.beginPath();g.arc(b[0],b[1],b[2],0,7);g.fill();g.shadowBlur=0}
+ const cols=['#4c8','#e55'];
+ S.P.forEach((p,i)=>drawP(p[0],p[1],p[2],cols[i],p[5],D.names[i],0,p[3]));
+ const now=performance.now();D.fx=D.fx.filter(f=>now-f.t<300);
+ for(const f of D.fx){g.save();g.translate(f.x,f.y);g.rotate(f.a);g.strokeStyle=f.k?'#f22':'#fff';g.lineWidth=f.k?6:4;g.beginPath();g.arc(0,0,34,-.9,.9);g.stroke();g.restore();if(f.k){g.fillStyle='#f22';g.font='bold 22px sans-serif';g.textAlign='center';g.fillText('В СПИНУ!',f.x,f.y-40)}}
+ // HUD
+ const me=S.P[D.you];
+ g.fillStyle='#000a';g.fillRect(380,6,200,34);g.fillStyle='#fff';g.font='bold 22px sans-serif';g.textAlign='center';g.fillText(`${S.sc[D.you]} : ${S.sc[1-D.you]}`,480,31);
+ g.font='12px sans-serif';g.fillText('Раунд '+S.r+' · до 5 побед',480,52);
+ g.fillStyle='#000a';g.fillRect(14,500,160,26);g.fillStyle='#38f';g.fillRect(17,503,154*me[4]/100,8);g.fillStyle='#e44';g.fillRect(17,514,154*me[3]/100,8);
+ g.fillStyle='#fff';g.font='11px sans-serif';g.textAlign='left';g.fillText(touch?'':'F нож · 1 огненный шар · ЛКМ огонь',180,519);
+ g.textAlign='center';g.font='bold 40px sans-serif';g.strokeStyle='#000';g.lineWidth=5;
+ const big=t=>{g.strokeText(t,480,270);g.fillStyle='#fff';g.fillText(t,480,270)};
+ if(S.st==='cd')big('Раунд '+S.r+' — '+Math.ceil(S.left/600));
+ if(S.st==='between')big(S.last===-1?'Ничья в раунде':S.last===D.you?'Раунд ваш!':'Раунд проигран');
+}
+
+// ---------- цикл ----------
+let lt=performance.now();
+function loop(t){const dt=Math.min(.05,(t-lt)/1000);lt=t;
+ if(mode==='lobby'||mode==='lobby-end'){lobbyStep(dt);lobbyDraw();if(mode==='lobby-end'&&t>endUntil){mode='lobby';note('',0);api('me').then(m=>ME=m)}}
+ else if(mode==='duel')duelDraw();
+ else{g.fillStyle='#0c0f14';g.fillRect(0,0,960,540)}
+ requestAnimationFrame(loop)}
+requestAnimationFrame(loop);boot();
+</script></body></html>

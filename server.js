@@ -99,7 +99,7 @@ setInterval(() => { // лобби
 }, 100);
 
 function tryMatch() { while (queue.length >= 2) startMatch(queue.shift(), queue.shift()); }
-const mkP = (c, i) => ({ c, i, x: 0, y: 0, a: 0, hp: 100, mn: 100, sh: 0, cd: 0, kcd: 0, fc: 0, bc: 0, in: {}, act: [] });
+const mkP = (c, i) => ({ c, i, x: 0, y: 0, a: 0, hp: 100, mn: 100, cd: 0, kcd: 0, fc: 0, in: {}, act: [] });
 function startMatch(a, b) {
   const m = { P: [mkP(a, 0), mkP(b, 1)], B: [], E: [], score: [0, 0], round: 1, st: 'cd', until: 0 };
   a.match = b.match = m; a.pi = 0; b.pi = 1;
@@ -107,7 +107,7 @@ function startMatch(a, b) {
   for (const p of m.P) send(p.c, { t: 'match', you: p.i, names: m.P.map(q => q.c.user.name) });
 }
 function resetRound(m) {
-  m.P.forEach((p, i) => { p.x = i ? 870 : 90; p.y = 270; p.a = i ? Math.PI : 0; p.hp = 100; p.mn = 100; p.sh = 0; p.cd = 0; p.kcd = 0; p.fc = 0; p.bc = 0; p.act = []; p.in = {}; });
+  m.P.forEach((p, i) => { p.x = i ? 870 : 90; p.y = 270; p.a = i ? Math.PI : 0; p.hp = 100; p.mn = 100; p.cd = 0; p.kcd = 0; p.fc = 0; p.act = []; p.in = {}; });
   m.B = []; m.st = 'cd'; m.until = Date.now() + 1800;
 }
 function endMatch(m, w) {
@@ -130,7 +130,7 @@ function doAct(m, p, k) {
   const o = m.P[1 - p.i];
   if (k === 'knife' && p.kcd <= 0) {
     p.kcd = .6; const dx = o.x - p.x, dy = o.y - p.y, d = Math.hypot(dx, dy) || 1; let kill = 0;
-    if (d < 52 && Math.abs(angDiff(Math.atan2(dy, dx), p.a)) < 1.3 && o.sh <= 0) {
+    if (d < 52 && Math.abs(angDiff(Math.atan2(dy, dx), p.a)) < 1.3) {
       // удар в спину: атакующий находится позади направления взгляда жертвы
       const facing = Math.cos(o.a) * (-dx / d) + Math.sin(o.a) * (-dy / d);
       if (facing < -0.2) { kill = 1; o.hp = 0; } else o.hp -= 30;
@@ -139,10 +139,6 @@ function doAct(m, p, k) {
   } else if (k === 's1' && p.mn >= 30 && p.fc <= 0) { // огненный шар
     p.mn -= 30; p.fc = .8;
     m.B.push({ x: p.x, y: p.y, vx: Math.cos(p.a) * 420, vy: Math.sin(p.a) * 420, o: p.i, d: 40, life: 1.5, r: 12, c: '#f60' });
-  } else if (k === 's2' && p.mn >= 25) { p.mn -= 25; p.sh = 1.5; } // щит
-  else if (k === 's3' && p.mn >= 20 && p.bc <= 0) { // рывок-блинк
-    p.mn -= 20; p.bc = 1;
-    for (let d = 150; d > 0; d -= 10) { const nx = p.x + Math.cos(p.a) * d, ny = p.y + Math.sin(p.a) * d; if (!hitW(nx, ny, 14)) { p.x = nx; p.y = ny; break; } }
   }
 }
 
@@ -157,7 +153,7 @@ function tick(m, dt, now) {
       const i = p.in, dx = (i.r ? 1 : 0) - (i.l ? 1 : 0), dy = (i.d ? 1 : 0) - (i.u ? 1 : 0), l = Math.hypot(dx, dy) || 1;
       const nx = p.x + dx / l * 190 * dt, ny = p.y + dy / l * 190 * dt;
       if (!hitW(nx, p.y, 14)) p.x = nx; if (!hitW(p.x, ny, 14)) p.y = ny;
-      p.mn = Math.min(100, p.mn + 10 * dt); p.cd -= dt; p.kcd -= dt; p.fc -= dt; p.bc -= dt; p.sh -= dt;
+      p.mn = Math.min(100, p.mn + 10 * dt); p.cd -= dt; p.kcd -= dt; p.fc -= dt; p.bc -= dt;
       for (const k of p.act.splice(0)) doAct(m, p, k);
       if (i.f && p.cd <= 0) {
         const w = WEAPONS[p.c.user.weapon]; p.cd = w.cd / 1000;
@@ -171,7 +167,7 @@ function tick(m, dt, now) {
       b.x += b.vx * dt; b.y += b.vy * dt; b.life -= dt;
       if (b.life <= 0 || b.x < 0 || b.y < 0 || b.x > W || b.y > H || inWall(b.x, b.y)) return false;
       const e = m.P[1 - b.o];
-      if (Math.hypot(e.x - b.x, e.y - b.y) < 14 + b.r) { if (e.sh <= 0) e.hp -= b.d; return false; }
+      if (Math.hypot(e.x - b.x, e.y - b.y) < 14 + b.r) { e.hp -= b.d; return false; }
       return true;
     });
     const dead = m.P.map(p => p.hp <= 0);
@@ -181,7 +177,7 @@ function tick(m, dt, now) {
       else { const w = dead[0] ? 1 : 0; m.last = w; m.score[w]++; m.P[w].c.user.coins += 10; }
     }
   }
-  const Pd = m.P.map(q => [Math.round(q.x), Math.round(q.y), +q.a.toFixed(2), Math.max(0, Math.ceil(q.hp)), Math.floor(q.mn), q.sh > 0 ? 1 : 0, q.c.user.weapon]);
+  const Pd = m.P.map(q => [Math.round(q.x), Math.round(q.y), +q.a.toFixed(2), Math.max(0, Math.ceil(q.hp)), Math.floor(q.mn), q.c.user.weapon]);
   const Bd = m.B.map(b => [Math.round(b.x), Math.round(b.y), b.r, b.c]);
   for (const p of m.P) send(p.c, { t: 's', st: m.st, r: m.round, sc: m.score, last: m.last, left: Math.max(0, m.until - now), P: Pd, B: Bd, E: m.E });
   m.E = [];
